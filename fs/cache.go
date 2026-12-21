@@ -149,6 +149,9 @@ func NewFilesystem(auth *graph.Auth, cacheDir string) *Filesystem {
 			log.Fatal().Err(err).Msg("Could not fetch root item of filesystem!")
 		}
 	}
+	if err == nil {
+		fs.restoreListing(root)
+	}
 	// root inode is inode 1
 	fs.root = root.ID()
 	fs.InsertID(fs.root, root)
@@ -174,9 +177,9 @@ func NewFilesystem(auth *graph.Auth, cacheDir string) *Filesystem {
 			}
 		}
 
-		// using token=latest because we don't care about existing items - they'll
-		// be downloaded on-demand by the cache
-		fs.deltaLink = "/me/drive/root/delta?token=latest"
+		if fs.deltaLink == "" {
+			fs.deltaLink = "/me/drive/root/delta?token=latest"
+		}
 	}
 
 	// deltaloop is started manually
