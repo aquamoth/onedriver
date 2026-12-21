@@ -83,7 +83,7 @@ func (t *thumbnailer) enqueue(entries []*Inode) {
 func (t *thumbnailer) snapshot(id string) (thumbJob, bool) {
 	var job thumbJob
 	c := t.f.GetID(id)
-	if c == nil || t.f.content.HasContent(id) {
+	if c == nil || t.f.hasLocalContent(c) {
 		return job, false
 	}
 	c.RLock()
@@ -193,6 +193,25 @@ func (t *thumbnailer) process(ctx context.Context, id string, job thumbJob, next
 		}
 	}
 	return true
+}
+
+// hasLocalContent reports whether an item's full contents are on disk, so a
+// local thumbnailer can read them without a download. Any Open leaves a
+// cache file behind, even a read-only one that deferred the download, so
+// the file existing is not enough.
+func (f *Filesystem) hasLocalContent(c *Inode) bool {
+	c.RLock()
+	id, size, pending := c.DriveItem.ID, int64(c.DriveItem.Size), c.needsDownload
+	verified := c.verified.hash != "" && strings.EqualFold(c.verified.hash, contentHash(c))
+	c.RUnlock()
+	if pending {
+		return false
+	}
+	if verified {
+		return true
+	}
+	st, err := os.Stat(f.content.contentPath(id))
+	return err == nil && st.Size() == size && size > 0
 }
 
 // thumbnailerPrograms lists the programs registered as freedesktop

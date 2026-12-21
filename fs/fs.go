@@ -555,7 +555,7 @@ func (f *Filesystem) Open(cancel <-chan struct{}, in *fuse.OpenIn, out *fuse.Ope
 
 	// With server previews, desktop thumbnailers never download originals.
 	if f.thumbs != nil && flags&(os.O_WRONLY|os.O_RDWR) == 0 && !isLocalID(id) &&
-		!f.content.HasContent(id) && f.thumbs.isThumbnailer(in.Caller.Pid) {
+		!f.hasLocalContent(inode) && f.thumbs.isThumbnailer(in.Caller.Pid) {
 		ctx.Debug().Msg("Serving a thumbnailer the OneDrive preview instead.")
 		f.thumbs.previewInstead(id)
 		return fuse.EACCES

@@ -176,6 +176,7 @@ func TestThumbnailerGetsServerPreview(t *testing.T) {
 	g := thumbnailFixture(t)
 	g.add("photo.jpg", []byte("original"))
 	g.add("other.jpg", []byte("other original"))
+	g.add("sniffed.jpg", []byte("sniffed original"))
 	m := mount(t, g, options{thumbnails: true})
 	read := func(argv0, name string) error {
 		cmd := &exec.Cmd{Path: cat, Args: []string{argv0, filepath.Join(m.dir, name)}}
@@ -197,6 +198,23 @@ func TestThumbnailerGetsServerPreview(t *testing.T) {
 	}
 	if g.requestCount(graph.IDPath(idOf("photo.jpg"))+"/content") != 0 {
 		t.Fatal("thumbnailer downloaded the original")
+	}
+
+	// Files opens every file itself to sniff its type before thumbnailing.
+	// That leaves a cache file without the contents behind.
+	f, err := os.Open(filepath.Join(m.dir, "sniffed.jpg"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if err := read("fake-thumbnailer", "sniffed.jpg"); err == nil {
+		t.Fatal("thumbnailer could read a file another program had opened")
+	}
+	if g.requestCount(graph.IDPath(idOf("sniffed.jpg"))+suffix) != 1 {
+		t.Fatal("no preview fetched for a file another program had opened")
+	}
+	if g.requestCount(graph.IDPath(idOf("sniffed.jpg"))+"/content") != 0 {
+		t.Fatal("thumbnailer downloaded an original another program had opened")
 	}
 
 	// Other programs still read files, and cached contents stay readable
