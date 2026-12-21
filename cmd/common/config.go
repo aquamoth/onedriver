@@ -14,6 +14,7 @@ import (
 type Config struct {
 	CacheDir         string `yaml:"cacheDir"`
 	LogLevel         string `yaml:"log"`
+	ServerThumbnails bool   `yaml:"serverThumbnails,omitempty"`
 	graph.AuthConfig `yaml:"auth"`
 }
 

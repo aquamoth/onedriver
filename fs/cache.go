@@ -31,6 +31,7 @@ type Filesystem struct {
 	deltaLink string
 	uploads   *UploadManager
 	quota     *quota.Cache
+	thumbs    *thumbnailer // configured before serving FUSE requests
 
 	sync.RWMutex
 	offline    bool
@@ -598,9 +599,10 @@ func (f *Filesystem) MovePath(oldParent, newParent, oldName, newName string, aut
 	f.deleteID(id) // not DeleteID: keep the item's pending upload
 
 	// this is the actual move op
-	inode.SetName(newName)
-	parent := f.GetID(newParent)
-	inode.Parent.ID = parent.DriveItem.ID
+	inode.Lock()
+	inode.DriveItem.Name = newName
+	inode.Parent.ID = newParent
+	inode.Unlock()
 	f.InsertID(id, inode)
 	return nil
 }
