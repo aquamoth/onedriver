@@ -123,9 +123,16 @@ including thumbnail settings for local folders.
 
 Opening a directory queues up to 128 files for one background worker per
 mount. It requests at most two previews per second, never the originals.
-Files can still read originals on its own if it starts generating previews
-before the cache is ready or OneDrive has no preview. Reopen the folder to
-pick up new previews or queue more files in a large directory.
+
+Files runs its own thumbnailers for files without a cached preview, usually
+before the worker gets to them. onedriver recognizes the programs registered
+in `thumbnailers/*.thumbnailer` under the XDG data directories. When one
+opens a file whose contents are not cached, onedriver fetches that file's
+OneDrive preview immediately and refuses the open, so no original is
+downloaded. Files remembers the refusal until you reload the folder (F5) or
+open it again, and then shows the OneDrive preview. Files with cached contents
+are still thumbnailed locally. Files OneDrive has no preview for keep their
+generic icon.
 
 The worker writes private PNGs containing the file URI to
 `$XDG_CACHE_HOME/thumbnails` (normally `~/.cache/thumbnails`). It checks

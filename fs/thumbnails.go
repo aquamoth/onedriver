@@ -24,6 +24,10 @@ type thumbnailer struct {
 	mu          sync.Mutex
 	pending     map[string]bool
 	offset      int
+
+	ctx      context.Context
+	programs map[string]bool // basenames of registered desktop thumbnailers
+	onDemand chan struct{}   // bounds previews fetched for thumbnailers
 }
 
 type thumbJob struct {
@@ -38,12 +42,13 @@ func (f *Filesystem) StartThumbnails(mount string) func() {
 	if err != nil || !filepath.IsAbs(home) || !filepath.IsAbs(mount) {
 		return func() {}
 	}
+	ctx, cancel := context.WithCancel(context.Background())
 	t := &thumbnailer{
 		f: f, mount: mount, root: filepath.Join(home, "thumbnails"),
 		jobs: make(chan string, 128), pending: make(map[string]bool),
+		ctx: ctx, programs: thumbnailerPrograms(), onDemand: make(chan struct{}, 2),
 	}
 	f.thumbs = t
-	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { defer close(done); t.run(ctx) }()
 	return func() { cancel(); <-done }
@@ -188,4 +193,74 @@ func (t *thumbnailer) process(ctx context.Context, id string, job thumbJob, next
 		}
 	}
 	return true
+}
+
+// thumbnailerPrograms lists the programs registered as freedesktop
+// thumbnailers, which GNOME Files runs to make previews from file contents.
+func thumbnailerPrograms() map[string]bool {
+	dirs := []string{os.Getenv("XDG_DATA_HOME")}
+	if dirs[0] == "" {
+		if home, err := os.UserHomeDir(); err == nil {
+			dirs[0] = filepath.Join(home, ".local/share")
+		}
+	}
+	data := os.Getenv("XDG_DATA_DIRS")
+	if data == "" {
+		data = "/usr/local/share:/usr/share"
+	}
+	dirs = append(dirs, filepath.SplitList(data)...)
+	programs := make(map[string]bool)
+	for _, dir := range dirs {
+		files, _ := filepath.Glob(filepath.Join(dir, "thumbnailers", "*.thumbnailer"))
+		for _, file := range files {
+			content, err := os.ReadFile(file)
+			if err != nil {
+				continue
+			}
+			for _, line := range strings.Split(string(content), "\n") {
+				if exec, ok := strings.CutPrefix(strings.TrimSpace(line), "Exec="); ok {
+					if fields := strings.Fields(exec); len(fields) > 0 {
+						programs[filepath.Base(fields[0])] = true
+					}
+				}
+			}
+		}
+	}
+	return programs
+}
+
+// isThumbnailer reports whether pid runs a registered thumbnailer. The
+// desktop runs them in a sandbox, but FUSE reports the host PID.
+func (t *thumbnailer) isThumbnailer(pid uint32) bool {
+	if pid == 0 || len(t.programs) == 0 {
+		return false
+	}
+	cmdline, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return false
+	}
+	argv0, _, _ := strings.Cut(string(cmdline), "\x00")
+	return argv0 != "" && t.programs[filepath.Base(argv0)]
+}
+
+// previewInstead serves a desktop thumbnailer that opened a file whose
+// contents are not cached. GNOME Files starts thumbnailers before the
+// background worker reaches a new folder, and they would download every
+// original. Publish the OneDrive preview now; the caller refuses the open,
+// and Files then finds the published preview in the cache.
+func (t *thumbnailer) previewInstead(id string) {
+	select {
+	case t.onDemand <- struct{}{}:
+		defer func() { <-t.onDemand }()
+	case <-t.ctx.Done():
+		return
+	}
+	job, ok := t.snapshot(id)
+	if !ok || t.f.IsOffline() || graph.ThrottledFor() > 0 {
+		return
+	}
+	ctx, cancel := context.WithTimeout(t.ctx, 20*time.Second)
+	defer cancel()
+	var now time.Time
+	t.process(ctx, id, job, &now)
 }

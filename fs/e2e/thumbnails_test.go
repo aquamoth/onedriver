@@ -155,3 +155,59 @@ func TestMissingThumbnailDoesNotFetchOriginal(t *testing.T) {
 		t.Fatal("retried missing preview or downloaded an original")
 	}
 }
+
+// GNOME Files runs a thumbnailer for any file without a cached preview, often
+// before the background worker gets to it. That must not download originals.
+func TestThumbnailerGetsServerPreview(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", home)
+	data := t.TempDir()
+	t.Setenv("XDG_DATA_HOME", t.TempDir())
+	t.Setenv("XDG_DATA_DIRS", data)
+	os.Mkdir(filepath.Join(data, "thumbnailers"), 0755)
+	entry := "[Thumbnailer Entry]\nExec=/usr/bin/fake-thumbnailer -s %s %u %o\nMimeType=image/jpeg;\n"
+	if err := os.WriteFile(filepath.Join(data, "thumbnailers", "fake.thumbnailer"), []byte(entry), 0644); err != nil {
+		t.Fatal(err)
+	}
+	cat, err := exec.LookPath("cat")
+	if err != nil {
+		t.Skip("cat unavailable")
+	}
+	g := thumbnailFixture(t)
+	g.add("photo.jpg", []byte("original"))
+	g.add("other.jpg", []byte("other original"))
+	m := mount(t, g, options{thumbnails: true})
+	read := func(argv0, name string) error {
+		cmd := &exec.Cmd{Path: cat, Args: []string{argv0, filepath.Join(m.dir, name)}}
+		return cmd.Run()
+	}
+
+	// No directory listing, so only the thumbnailer's open can fetch this.
+	if err := read("fake-thumbnailer", "photo.jpg"); err == nil {
+		t.Fatal("thumbnailer could read an uncached original")
+	}
+	uri := "file://" + filepath.ToSlash(filepath.Join(m.dir, "photo.jpg"))
+	p := filepath.Join(home, "thumbnails", "large", fmt.Sprintf("%x.png", md5.Sum([]byte(uri))))
+	if _, err := os.Stat(p); err != nil {
+		t.Fatalf("preview not published before the open returned: %v", err)
+	}
+	const suffix = "/thumbnails/0/c512x512/content"
+	if g.requestCount(graph.IDPath(idOf("photo.jpg"))+suffix) != 1 {
+		t.Fatal("expected one thumbnail request")
+	}
+	if g.requestCount(graph.IDPath(idOf("photo.jpg"))+"/content") != 0 {
+		t.Fatal("thumbnailer downloaded the original")
+	}
+
+	// Other programs still read files, and cached contents stay readable
+	// by thumbnailers since reading them costs no download.
+	if err := read("cat", "other.jpg"); err != nil {
+		t.Fatalf("ordinary read failed: %v", err)
+	}
+	if err := read("fake-thumbnailer", "other.jpg"); err != nil {
+		t.Fatalf("thumbnailer could not read cached contents: %v", err)
+	}
+	if g.requestCount(graph.IDPath(idOf("other.jpg"))+suffix) != 0 {
+		t.Fatal("fetched a preview for cached contents")
+	}
+}
