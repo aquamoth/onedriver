@@ -44,6 +44,8 @@ type fakeGraph struct {
 	rejected map[string]bool   // access tokens answered with HTTP 401
 	modTime  time.Time
 
+	thumbnail []byte // response for thumbnail requests, nil for HTTP 404
+
 	byID        map[string]string // item ID -> path, for items whose ID isn't idOf(path)
 	uploadCount map[string]int    // path -> completed content uploads
 	sessions    map[string]*fakeUploadSession
@@ -431,6 +433,12 @@ func (g *fakeGraph) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, g.item(newPath))
+	case strings.HasPrefix(p, items) && strings.HasSuffix(p, "/thumbnails/0/c512x512/content"):
+		if g.thumbnail == nil {
+			notFound(w)
+			return
+		}
+		w.Write(g.thumbnail)
 	case strings.HasPrefix(p, items) && strings.HasSuffix(p, "/content"):
 		path := g.pathFor(strings.TrimSuffix(strings.TrimPrefix(p, items), "/content"))
 		data, ok := g.files[path]
@@ -682,6 +690,7 @@ func startRouter() func() {
 
 type options struct {
 	deltaInterval time.Duration // start the delta loop if non-zero
+	thumbnails    bool
 }
 
 type mounted struct {
@@ -724,6 +733,9 @@ func mount(t *testing.T, g *fakeGraph, opts options) mounted {
 		t.Fatal(err)
 	}
 	filesystem := fs.NewFilesystem(auth, filepath.Join(dir, "cache"))
+	if opts.thumbnails {
+		t.Cleanup(filesystem.StartThumbnails(mnt))
+	}
 	if opts.deltaInterval > 0 {
 		go filesystem.DeltaLoop(opts.deltaInterval)
 	}

@@ -261,6 +261,9 @@ func (f *Filesystem) OpenDir(cancel <-chan struct{}, in *fuse.OpenIn, out *fuse.
 	if status != fuse.OK {
 		return status
 	}
+	if f.thumbs != nil {
+		f.thumbs.enqueue(entries[2:])
+	}
 	// each open handle gets its own snapshot of the listing, so concurrent
 	// readers of the same directory can't disturb each other's offsets
 	handle := atomic.AddUint64(&f.lastDirHandle, 1)

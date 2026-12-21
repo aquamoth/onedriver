@@ -12,6 +12,9 @@ log: debug
 # This directory can get pretty large. "~" is a placeholder for your home directory.
 cacheDir: ~/.cache/onedriver
 
+# Opt in to OneDrive previews in the desktop thumbnail cache.
+serverThumbnails: false
+
 # Don't uncomment or change this unless you are a super duper expert and have
 # registered your own version of onedriver in Azure Active Directory. These are the
 # default values.

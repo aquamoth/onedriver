@@ -134,6 +134,9 @@ func main() {
 	graph.NoLoginWindow = *headless
 	auth := graph.Authenticate(config.AuthConfig, authPath, *headless)
 	filesystem := fs.NewFilesystem(auth, cachePath)
+	if config.ServerThumbnails {
+		defer filesystem.StartThumbnails(absMountPath)()
+	}
 	go filesystem.DeltaLoop(30 * time.Second)
 	// keeps the statfs quota cache and folder listings warm
 	go filesystem.BackgroundRefresh(quota.DefaultTTL)

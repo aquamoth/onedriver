@@ -46,3 +46,13 @@ func TestWriteConfig(t *testing.T) {
 	conf := LoadConfig(filepath.Join(configTestDir, "config-test.yml"))
 	assert.NoError(t, conf.WriteConfig("tmp/nested/config.yml"))
 }
+
+func TestServerThumbnailsOptIn(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "config.yml")
+	assert.False(t, LoadConfig(p).ServerThumbnails)
+	for _, v := range []bool{true, false} {
+		c := Config{ServerThumbnails: v}
+		assert.NoError(t, c.WriteConfig(p))
+		assert.Equal(t, v, LoadConfig(p).ServerThumbnails)
+	}
+}

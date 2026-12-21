@@ -114,6 +114,26 @@ Settings are read from `~/.config/onedriver/config.yml` (see
 level and the cache location. The default log level is `debug`; `log: info`
 keeps the journal much quieter.
 
+## Server thumbnails
+
+Set `serverThumbnails: true` in `~/.config/onedriver/config.yml` and restart
+the mount to opt in. GNOME Files on Zorin OS can then reuse OneDrive previews
+for images, videos, PDFs and Office documents. No desktop preferences change,
+including thumbnail settings for local folders.
+
+Opening a directory queues up to 128 files for one background worker per
+mount. It requests at most two previews per second, never the originals.
+Files can still read originals on its own if it starts generating previews
+before the cache is ready or OneDrive has no preview. Reopen the folder to
+pick up new previews or queue more files in a large directory.
+
+The worker writes private PNGs containing the file URI to
+`$XDG_CACHE_HOME/thumbnails` (normally `~/.cache/thumbnails`). It checks
+the URI, modification time, size and OneDrive revision on subsequent listings.
+Each mount tracks its last 768 PNG writes (up to 1 MiB each across three sizes)
+in the onedriver database. Disabling the option stops new requests on the
+next mount. Existing previews remain in the desktop cache.
+
 ## Login expired
 
 If renewing the login fails because of the network or a server problem,
@@ -145,9 +165,7 @@ workaround for blank windows on Wayland/NVIDIA.
   config file logs every filesystem operation.
 - **"Read-only file system":** onedriver is offline (or the login expired);
   writes work again once it's back online.
-- **Thumbnails:** file managers download image and video files to make
-  thumbnails. To avoid that, turn thumbnails off for the mount's file manager
-  (in Nautilus: `gsettings set org.gnome.nautilus.preferences show-image-thumbnails 'never'`).
+- **Thumbnails:** see [Server thumbnails](#server-thumbnails) for GNOME Files.
 - **Mount hangs or "Transport endpoint is not connected":** onedriver stopped
   without unmounting. Close file managers using the folder, then
   `fusermount3 -uz ~/OneDrive` and start the service again.
